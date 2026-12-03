@@ -479,9 +479,14 @@
         >
           <!-- Campo de Pesquisa -->
           <div class="relative flex-1 sm:w-80 md:w-96">
-            <i
-              class="fa-solid fa-magnifying-glass absolute left-4 top-1/2 -translate-y-1/2 text-slate-600 text-base"
-            ></i>
+            <button
+              id="btnSearchIcon"
+              type="button"
+              title="Buscar em todos os anos (2020–2026)"
+              class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-blue-700 text-base cursor-pointer transition-colors"
+            >
+              <i class="fa-solid fa-magnifying-glass"></i>
+            </button>
             <input
               id="searchInput"
               type="text"
@@ -1845,9 +1850,7 @@
             : `acontecimentos ${year} mundo`;
 
           const wikiSearchUrl = `https://pt.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchTerm)}&srlimit=6&format=json&origin=*`;
-          const spaceUrl = keyword
-            ? `https://api.spaceflightnewsapi.net/v4/articles/?search=${encodeURIComponent(keyword)}&limit=3`
-            : `https://api.spaceflightnewsapi.net/v4/articles/?published_at_gte=${year}-01-01T00:00:00Z&published_at_lte=${year}-12-31T23:59:59Z&limit=3`;
+          const spaceUrl = `https://api.spaceflightnewsapi.net/v4/articles/?published_at_gte=${year}-01-01T00:00:00Z&published_at_lte=${year}-12-31T23:59:59Z${keyword ? `&search=${encodeURIComponent(keyword)}` : ""}&limit=3`;
 
           const [wikiRes, spaceRes] = await Promise.allSettled([
             fetch(wikiSearchUrl),
@@ -1984,7 +1987,7 @@
           const q = encodeURIComponent(
             keyword || `mundo OR tecnologia OR clima`,
           );
-          const url = `https://newsapi.org/v2/everything?q=${q}&language=pt&pageSize=4&sortBy=relevancy&apiKey=${encodeURIComponent(this.config.apiKey)}`;
+          const url = `https://newsapi.org/v2/everything?q=${q}&language=pt&pageSize=4&sortBy=relevancy&from=${year}-01-01T00:00:00Z&to=${year}-12-31T23:59:59Z&apiKey=${encodeURIComponent(this.config.apiKey)}`;
           const res = await fetch(url);
           if (!res.ok) throw new Error(`NewsAPI HTTP ${res.status}`);
           const data = await res.json();
@@ -2275,6 +2278,19 @@
         let articles = [];
         let latestResult = null;
 
+        const seen = new Set();
+        const pushUnique = (item, yr) => {
+          const norm = (item.title || "")
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^a-z0-9]/g, "");
+          const key = `${norm}|${(item.sourceUrl || "").replace(/\/$/, "")}`;
+          if (seen.has(key)) return;
+          seen.add(key);
+          articles.push({ ...item, yearLabel: yr });
+        };
+
         if (q && searchAllYears) {
           sectionHeading.innerHTML = `RESULTADOS DA BUSCA &bull; TODOS OS ANOS`;
           btnToggleAllYearsSearch.classList.add("hidden");
@@ -2285,9 +2301,7 @@
           latestResult = multiResults[0];
           multiResults.forEach((res, idx) => {
             const yr = YEARS[idx];
-            res.articles.forEach((item) => {
-              articles.push({ ...item, yearLabel: yr });
-            });
+            res.articles.forEach((item) => pushUnique(item, yr));
           });
         } else if (q) {
           sectionHeading.innerHTML = `BUSCA EM ${selectedYear} &bull; "${q.toUpperCase()}"`;
@@ -2297,10 +2311,9 @@
             q,
             forceRefresh,
           );
-          articles = latestResult.articles.map((item) => ({
-            ...item,
-            yearLabel: selectedYear,
-          }));
+          latestResult.articles.forEach((item) =>
+            pushUnique(item, selectedYear),
+          );
         } else {
           sectionHeading.innerHTML = `PRINCIPAIS NOTÍCIAS &bull; ${selectedYear}`;
           btnToggleAllYearsSearch.classList.add("hidden");
@@ -2309,10 +2322,9 @@
             "",
             forceRefresh,
           );
-          articles = latestResult.articles.map((item) => ({
-            ...item,
-            yearLabel: selectedYear,
-          }));
+          latestResult.articles.forEach((item) =>
+            pushUnique(item, selectedYear),
+          );
         }
 
         refreshIcon.classList.remove("fa-spin");
@@ -2476,6 +2488,26 @@
         searchDebounce = setTimeout(() => {
           loadAndRenderNews(false);
         }, 380);
+      });
+
+      // LUPA CLICÁVEL: percorre automaticamente todos os anos (2020–2026)
+      const btnSearchIcon = document.getElementById("btnSearchIcon");
+      function runGlobalSearch() {
+        if (!searchQuery.trim()) {
+          searchInput.focus();
+          return;
+        }
+        searchAllYears = true;
+        renderYearButtons();
+        loadAndRenderNews(false);
+        showToast("Percorrendo o acervo completo de 2020 a 2026...");
+      }
+      btnSearchIcon.addEventListener("click", runGlobalSearch);
+      searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runGlobalSearch();
+        }
       });
 
       clearSearchBtn.addEventListener("click", () => {
